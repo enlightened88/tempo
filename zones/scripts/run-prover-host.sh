@@ -15,6 +15,8 @@ MONITOR_INTERVAL_SECONDS="${MONITOR_INTERVAL_SECONDS:-30}"
 
 enclave_id=""
 proxy_pid=""
+sleep_pid=""
+launched=0
 
 # Invoked by the EXIT trap below.
 # shellcheck disable=SC2329
@@ -23,9 +25,15 @@ cleanup() {
 
     trap - EXIT INT TERM
 
+    if [[ -n "${sleep_pid}" ]]; then kill "${sleep_pid}" 2>/dev/null || true; fi
+
     if [[ -n "${proxy_pid}" ]] && kill -0 "${proxy_pid}" 2>/dev/null; then
         kill "${proxy_pid}" 2>/dev/null || true
         wait "${proxy_pid}" 2>/dev/null || true
+    fi
+
+    if [[ -z "${enclave_id}" && "${launched}" == 1 ]]; then
+        nitro-cli terminate-enclave --enclave-name "${ENCLAVE_NAME}" >/dev/null 2>&1 || true
     fi
 
     if [[ -n "${enclave_id}" ]]; then
@@ -53,6 +61,13 @@ fi
 printf 'Tempo Zone prover EIF measurements (%s):\n' "${EIF_PATH}"
 nitro-cli describe-eif --eif-path "${EIF_PATH}"
 
+# Terminate leftovers from a previous crashed run (same enclave name).
+while read -r stale_id; do
+    [[ -n "${stale_id}" ]] || continue
+    printf 'Terminating stale enclave %s\n' "${stale_id}"
+    nitro-cli terminate-enclave --enclave-id "${stale_id}" || true
+done < <(nitro-cli describe-enclaves | jq -r --arg n "${ENCLAVE_NAME}" '.[] | select(.EnclaveName == $n) | .EnclaveID')
+
 printf 'Launching the Tempo Zone prover as a non-debug Nitro Enclave\n'
 set +e
 run_output="$(nitro-cli run-enclave \
@@ -70,6 +85,7 @@ if [[ "${nitro_status}" -ne 0 ]]; then
     exit "${nitro_status}"
 fi
 
+launched=1
 if ! enclave_id="$(jq -Rser \
     'capture("(?s)(?<json>\\{.*\\})").json | fromjson | .EnclaveID' \
     <<<"${run_output}")"; then
@@ -98,7 +114,9 @@ while kill -0 "${proxy_pid}" 2>/dev/null; do
         exit 1
     fi
 
-    sleep "${MONITOR_INTERVAL_SECONDS}"
+    sleep "${MONITOR_INTERVAL_SECONDS}" &
+    sleep_pid=$!
+    wait "$sleep_pid" || true
 done
 
 wait "${proxy_pid}" || true
