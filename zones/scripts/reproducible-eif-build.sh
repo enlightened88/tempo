@@ -18,6 +18,8 @@ OUT_DIR="${OUT_DIR:-./target/reproducible-eif}"
 [[ "$EIF_BUILDER_IMAGE" =~ ^[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}$ ]]
 [[ "$NO_CACHE" == 0 || "$NO_CACHE" == 1 ]]
 [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ && "$GIT_SHA" =~ ^[0-9a-f]{40}$ ]]
+[[ "$GIT_SHA" == "$(git rev-parse HEAD)" && "$SOURCE_DATE_EPOCH" == "$(git show -s --format=%ct HEAD)" ]] || {
+  echo "GIT_SHA/SOURCE_DATE_EPOCH must match checked-out HEAD" >&2; exit 1; }
 jq -e '.config.chainId | type == "number"' "$BUILD_INPUT_FILE" >/dev/null
 
 mkdir -p "$OUT_DIR"

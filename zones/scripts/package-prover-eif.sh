@@ -15,6 +15,8 @@ PROVER_IMAGE="tempo-zone-prover-enclave:reproducible-${GIT_SHA}"
 : "${EIF_BUILDER_IMAGE:?Set EIF_BUILDER_IMAGE}"
 [[ "$NO_CACHE" == 0 || "$NO_CACHE" == 1 ]]
 [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ && "$GIT_SHA" =~ ^[0-9a-f]{40}$ ]]
+[[ "$GIT_SHA" == "$(git rev-parse HEAD)" && "$SOURCE_DATE_EPOCH" == "$(git show -s --format=%ct HEAD)" ]] || {
+  echo "GIT_SHA/SOURCE_DATE_EPOCH must match checked-out HEAD" >&2; exit 1; }
 # Private copies may build this fixed local tag without publishing a toolchain.
 [[ "$EIF_BUILDER_IMAGE" =~ ^[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}$ ||
    "$EIF_BUILDER_IMAGE" == tempo-zone-prover-eif-builder:local ]]
@@ -59,6 +61,7 @@ fi
   --provenance=false --tag "$PROVER_IMAGE" \
   --output "type=docker,dest=$scratch_dir/enclave.tar,rewrite-timestamp=true" .
 docker load --input "$scratch_dir/enclave.tar"
+rm -f "$OUT_DIR/enclave.eif" "$OUT_DIR/measurements.json"
 docker run --rm --platform linux/amd64 \
   --volume /var/run/docker.sock:/var/run/docker.sock \
   --volume "$OUT_DIR:/output" \
